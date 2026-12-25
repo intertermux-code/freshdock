@@ -126,6 +126,51 @@ class TestDbPathUsage(unittest.TestCase):
         self.assertEqual(files, ["state"])
         self.assertEqual(state_files, ["fresh.db"])
 
+    def test_corrupt_db_exits_2_cleanly(self):
+        previous = os.getcwd()
+        tmp = tempfile.mkdtemp()
+        os.chdir(tmp)
+        payload = b"not a sqlite file\x00\x01\x02"
+        with open("corrupt.db", "wb") as f:
+            f.write(payload)
+        try:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = None
+                try:
+                    cli.main(["list", "--db", "corrupt.db"])
+                except SystemExit as e:
+                    code = e.code
+            with open("corrupt.db", "rb") as f:
+                after = f.read()
+        finally:
+            os.chdir(previous)
+        self.assertEqual(code, 2, f"expected exit 2, got {code}")
+        self.assertIn("corrupt.db", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertNotIn("Traceback", out.getvalue())
+        self.assertEqual(after, payload)
+
+    def test_empty_zero_byte_db_initializes_cleanly(self):
+        previous = os.getcwd()
+        tmp = tempfile.mkdtemp()
+        os.chdir(tmp)
+        with open("empty.db", "wb"):
+            pass
+        try:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = None
+                try:
+                    cli.main(["list", "--db", "empty.db"])
+                except SystemExit as e:
+                    code = e.code
+        finally:
+            os.chdir(previous)
+        self.assertIsNone(code)
+        self.assertEqual(out.getvalue().strip(), "No watched entries")
+        self.assertEqual(err.getvalue(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

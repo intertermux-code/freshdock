@@ -10,14 +10,17 @@ class DatabaseError(Exception):
 class Database:
     def __init__(self, db_path: str = "freshdock.db"):
         self.db_path = db_path
+        self.conn = None
         try:
             self.conn = sqlite3.connect(self.db_path)
-        except sqlite3.OperationalError as e:
+            self.conn.row_factory = sqlite3.Row
+            self._init_tables()
+        except sqlite3.Error as e:
+            if self.conn is not None:
+                self.conn.close()
             raise DatabaseError(
                 f"cannot open database '{self.db_path}': {e}"
             ) from None
-        self.conn.row_factory = sqlite3.Row
-        self._init_tables()
 
     def _init_tables(self):
         cur = self.conn.cursor()
