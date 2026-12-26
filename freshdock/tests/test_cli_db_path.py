@@ -171,6 +171,96 @@ class TestDbPathUsage(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), "No watched entries")
         self.assertEqual(err.getvalue(), "")
 
+    def _run_in_temp(self, setup_fn, argv):
+        previous = os.getcwd()
+        tmp = tempfile.mkdtemp()
+        os.chdir(tmp)
+        cleanup = None
+        try:
+            cleanup = setup_fn()
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = None
+                try:
+                    cli.main(argv)
+                except SystemExit as e:
+                    code = e.code
+            return code, err.getvalue(), out.getvalue(), tmp
+        finally:
+            if cleanup is not None:
+                cleanup()
+            os.chdir(previous)
+
+    @unittest.skipIf(_runs_as_root(), "root bypasses permission bits, so read-only files remain writable")
+    def test_readonly_db_watch_exits_2_cleanly(self):
+        before = None
+
+        def setup():
+            nonlocal before
+            cli.main(["watch", "--image", "nginx:latest", "--db", "ro.db"])
+            with open("ro.db", "rb") as f:
+                before = f.read()
+            os.chmod("ro.db", 0o444)
+            return lambda: os.chmod("ro.db", 0o644)
+
+        code, err, out, tmp = self._run_in_temp(
+            setup, ["watch", "--image", "redis:latest", "--db", "ro.db"]
+        )
+        with open(os.path.join(tmp, "ro.db"), "rb") as f:
+            after = f.read()
+        self.assertEqual(code, 2, f"expected exit 2, got {code}")
+        self.assertIn("ro.db", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(after, before)
+
+    @unittest.skipIf(_runs_as_root(), "root bypasses permission bits, so read-only files remain writable")
+    def test_readonly_db_remove_exits_2_cleanly(self):
+        before = None
+
+        def setup():
+            nonlocal before
+            cli.main(["watch", "--image", "nginx:latest", "--db", "ro.db"])
+            with open("ro.db", "rb") as f:
+                before = f.read()
+            os.chmod("ro.db", 0o444)
+            return lambda: os.chmod("ro.db", 0o644)
+
+        code, err, out, tmp = self._run_in_temp(
+            setup, ["remove", "--image", "nginx:latest", "--db", "ro.db"]
+        )
+        with open(os.path.join(tmp, "ro.db"), "rb") as f:
+            after = f.read()
+        self.assertEqual(code, 2, f"expected exit 2, got {code}")
+        self.assertIn("ro.db", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(after, before)
+
+    @unittest.skipIf(_runs_as_root(), "root bypasses permission bits, so the directory is still writable")
+    def test_existing_db_in_readonly_dir_watch_exits_2_cleanly(self):
+        before = None
+
+        def setup():
+            nonlocal before
+            os.mkdir("ro_dir")
+            cli.main(["watch", "--image", "nginx:latest", "--db", "ro_dir/fresh.db"])
+            with open("ro_dir/fresh.db", "rb") as f:
+                before = f.read()
+            os.chmod("ro_dir", 0o555)
+            return lambda: os.chmod("ro_dir", 0o755)
+
+        code, err, out, tmp = self._run_in_temp(
+            setup, ["watch", "--image", "redis:latest", "--db", "ro_dir/fresh.db"]
+        )
+        with open(os.path.join(tmp, "ro_dir", "fresh.db"), "rb") as f:
+            after = f.read()
+        self.assertEqual(code, 2, f"expected exit 2, got {code}")
+        self.assertIn("ro_dir/fresh.db", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(after, before)
+
 
 if __name__ == "__main__":
     unittest.main()
