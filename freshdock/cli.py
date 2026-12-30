@@ -10,6 +10,10 @@ from .engine import DockerEngine, DockerAPIError
 from .notifier import NtfyNotifier, WebhookNotifier, DiscordNotifier
 
 
+_SQLITE_INT64_MIN = -(2**63)
+_SQLITE_INT64_MAX = 2**63 - 1
+
+
 def _get_db(args):
     db_path = args.db if hasattr(args, "db") and args.db else DEFAULT_DB_PATH
     return Database(db_path)
@@ -89,6 +93,12 @@ def cmd_remove(args):
 
 
 def cmd_history(args):
+    # Validate before opening the store so a rejected --limit fails like any
+    # other usage error and cannot create an empty freshdock.db behind it.
+    if args.limit < _SQLITE_INT64_MIN or args.limit > _SQLITE_INT64_MAX:
+        args.parser.error(
+            f"--limit must be between {_SQLITE_INT64_MIN} and {_SQLITE_INT64_MAX}"
+        )
     db = _get_db(args)
     try:
         events = db.get_history(limit=args.limit)
@@ -157,7 +167,7 @@ def main(argv=None):
     p_history = sub.add_parser("history", help="Show update history")
     p_history.add_argument("--limit", type=int, default=20)
     p_history.add_argument("--db", type=str, help="Path to SQLite DB")
-    p_history.set_defaults(func=cmd_history)
+    p_history.set_defaults(func=cmd_history, parser=p_history)
 
     p_run = sub.add_parser("run", help="Run checks")
     p_run.add_argument("--once", action="store_true", help="Check once and exit")
