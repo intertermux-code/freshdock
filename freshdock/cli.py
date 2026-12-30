@@ -143,7 +143,31 @@ def cmd_run(args):
         db.close()
 
 
+def _mute_stdout():
+    # Python flushes sys.stdout again on shutdown, so point the fd at devnull
+    # to stop a second BrokenPipeError from being reported on exit.
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except (OSError, ValueError, AttributeError):
+        # StringIO or a missing stdout has no real fd; nothing left to flush.
+        pass
+
+
 def main(argv=None):
+    try:
+        _main(argv)
+    except BrokenPipeError:
+        # A consumer such as `| head` closed the pipe early. Exit quietly with
+        # the conventional SIGPIPE status instead of tracebacking.
+        _mute_stdout()
+        sys.exit(141)
+
+
+def _main(argv=None):
     parser = argparse.ArgumentParser(prog="freshdock")
     parser.add_argument("--version", action="version", version=f"freshdock {__version__}")
     sub = parser.add_subparsers(dest="cmd")
@@ -191,9 +215,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.cmd:
         parser.print_help()
+        sys.stdout.flush()
         return
     try:
         args.func(args)
+        # Flush while the BrokenPipeError handler is still in scope; otherwise
+        # the error can surface during interpreter shutdown instead.
+        sys.stdout.flush()
     except DatabaseError as e:
         print(f"freshdock: {e}", file=sys.stderr)
         sys.exit(2)
