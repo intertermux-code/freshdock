@@ -12,6 +12,7 @@ from .notifier import NtfyNotifier, WebhookNotifier, DiscordNotifier
 
 _SQLITE_INT64_MIN = -(2**63)
 _SQLITE_INT64_MAX = 2**63 - 1
+_INTERVAL_MAX = 2**31 - 1
 
 
 def _get_db(args):
@@ -112,6 +113,10 @@ def cmd_history(args):
 
 
 def cmd_run(args):
+    # Validate before opening the store so a rejected --interval fails like any
+    # other usage error and cannot create an empty freshdock.db behind it.
+    if args.interval < 0 or args.interval > _INTERVAL_MAX:
+        args.parser.error(f"--interval must be between 0 and {_INTERVAL_MAX}")
     from .updater import Updater
 
     db = _get_db(args)
@@ -210,7 +215,7 @@ def _main(argv=None):
     p_run.add_argument("--socket", type=str, default="/var/run/docker.sock",
                        help="Docker Engine unix socket (default: /var/run/docker.sock)")
     p_run.add_argument("--db", type=str, help="Path to SQLite DB")
-    p_run.set_defaults(func=cmd_run)
+    p_run.set_defaults(func=cmd_run, parser=p_run)
 
     args = parser.parse_args(argv)
     if not args.cmd:
